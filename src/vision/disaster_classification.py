@@ -10,6 +10,7 @@ import numpy as np
 from PIL import Image
 from src.utils.logging_config import get_logger
 from src.utils import configuration as cfg
+from src.vision.scene_scale import analyze_scene_scale
 
 logger = get_logger("vision.disaster_classification")
 
@@ -93,9 +94,14 @@ def _load_classifier():
         return False, _load_error
 
 
-def classify_disaster(image: Image.Image) -> Dict[str, Any]:
+def classify_disaster(
+    image: Image.Image,
+    detected_objects: Optional[List[Dict[str, Any]]] = None,
+) -> Dict[str, Any]:
     """
     Run disaster image classification on a PIL image.
+    Applies physical scene scale analysis to distinguish micro/contained events
+    (e.g., matchstick, candle flame, garden pond) from large-scale catastrophes.
 
     Returns prediction only when model is loaded and evaluated.
     Returns NOT_CONFIGURED status when checkpoint is missing.
@@ -107,6 +113,7 @@ def classify_disaster(image: Image.Image) -> Dict[str, Any]:
         "predicted_category": None,
         "confidence": None,
         "top_predictions": [],
+        "scene_scale": {},
         "error_message": None,
         "configuration_required": (
             "Train the disaster classifier first: "
@@ -140,17 +147,37 @@ def classify_disaster(image: Image.Image) -> Dict[str, Any]:
             for i in top_indices
         ]
 
+        # Analyze physical scene scale & context
+        scale_info = analyze_scene_scale(image, detected_objects)
+        pred_label = top_preds[0]["label"]
+        pred_conf  = top_preds[0]["confidence"]
+
+        if scale_info.get("is_micro_incident"):
+            scale_type = scale_info.get("scale_type")
+            if pred_label == "wildfire" and scale_type == "contained_flame":
+                pred_label = "not_disaster"
+                top_preds[0]["label"] = "not_disaster (contained flame)"
+                logger.info("Scene scale analysis reclassified wildfire -> not_disaster (contained flame).")
+            elif pred_label == "flood" and scale_type == "calm_water_body":
+                pred_label = "not_disaster"
+                top_preds[0]["label"] = "not_disaster (calm water body)"
+                logger.info("Scene scale analysis reclassified flood -> not_disaster (calm water body).")
+            elif scale_type == "micro_incident":
+                pred_label = "not_disaster"
+                top_preds[0]["label"] = "not_disaster (indoor/micro)"
+
         result.update({
             "status": "success",
-            "predicted_category": top_preds[0]["label"],
-            "confidence": top_preds[0]["confidence"],
+            "predicted_category": pred_label,
+            "confidence": pred_conf,
             "top_predictions": top_preds,
+            "scene_scale": scale_info,
             "error_message": None,
             "configuration_required": None,
         })
         logger.info(
-            f"Disaster classification: {top_preds[0]['label']} "
-            f"({top_preds[0]['confidence']:.3f})"
+            f"Disaster classification: {pred_label} "
+            f"({pred_conf:.3f}), scale={scale_info.get('scale_type')}"
         )
 
     except Exception as e:

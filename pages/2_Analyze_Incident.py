@@ -229,7 +229,9 @@ if submitted:
                     pil_img    = Image.open(io.BytesIO(img_bytes))
 
                     det_res = object_detection.run_object_detection(pil_img)
-                    cls_res = disaster_classification.classify_disaster(pil_img)
+                    cls_res = disaster_classification.classify_disaster(
+                        pil_img, detected_objects=det_res.get("detected_objects")
+                    )
                     dmg_res = damage_assessment.assess_damage(pil_img)
 
                     cv_result_stored = {
@@ -445,6 +447,10 @@ if submitted:
     col1.metric("Priority", f"{icon} {priority}")
     col2.metric("Severity Score", f"{score}/100")
     col3.metric("Input Type", input_type.replace("_"," ").title())
+
+    scale_note = (st.session_state.get("cv_cls_result", {}).get("scene_scale", {}).get("scale_notes"))
+    if scale_note:
+        st.info(f"🔍 **Physical Scale & Scene Analysis:** {scale_note}")
 
     if errors:
         with st.expander(f"⚠️ {len(errors)} warning(s) during analysis"):

@@ -386,3 +386,69 @@ class TestMapping:
         from src.mapping.incident_mapping import validate_coordinates_for_map
         r = validate_coordinates_for_map(13.0, None)
         assert not r["valid"]
+
+
+# ─────────────────────────────────────────────────────────────
+# Scene Scale and Physical Magnitude Tests
+# ─────────────────────────────────────────────────────────────
+
+class TestScaleAndMagnitudeAwareness:
+    def test_contained_flame_demoted_to_low_priority(self):
+        from src.assessment.severity_estimation import calculate_severity, P4_LOW
+        fusion = {
+            "has_visual_input": True,
+            "has_text_input": True,
+            "visual_evidence": {
+                "scale_type": "contained_flame",
+                "is_micro_incident": True,
+                "disaster_category": {"value": "wildfire"},
+                "damage_level": {"value": "no_damage"},
+            },
+            "textual_evidence": {
+                "disaster_category": {"value": "wildfire"},
+                "rescue_request": {"present": False},
+                "trapped_people": {"present": False},
+                "casualties_reported": {"present": False},
+                "injuries_reported": {"present": False},
+                "building_damage": {"present": False},
+                "flooding_reported": {"present": False},
+                "road_blocked": {"present": False},
+                "evacuation": {"present": False},
+                "is_diminutive_or_micro": False,
+            },
+            "missing_information": [],
+        }
+        cons = {"overall_consistency": "potential_inconsistency"}
+        res = calculate_severity(fusion, cons)
+        assert res["priority"] == P4_LOW
+        assert res["severity_score"] <= 18
+
+    def test_calm_water_demoted_to_low_priority(self):
+        from src.assessment.severity_estimation import calculate_severity, P4_LOW
+        fusion = {
+            "has_visual_input": True,
+            "has_text_input": True,
+            "visual_evidence": {
+                "scale_type": "calm_water_body",
+                "is_micro_incident": True,
+                "disaster_category": {"value": "flood"},
+                "damage_level": {"value": "no_damage"},
+            },
+            "textual_evidence": {
+                "disaster_category": {"value": "flood"},
+                "rescue_request": {"present": False},
+                "trapped_people": {"present": False},
+                "casualties_reported": {"present": False},
+                "injuries_reported": {"present": False},
+                "building_damage": {"present": False},
+                "flooding_reported": {"present": True},
+                "road_blocked": {"present": False},
+                "evacuation": {"present": False},
+                "is_diminutive_or_micro": False,
+            },
+            "missing_information": [],
+        }
+        cons = {"overall_consistency": "potential_inconsistency"}
+        res = calculate_severity(fusion, cons)
+        assert res["priority"] == P4_LOW
+        assert res["severity_score"] <= 18

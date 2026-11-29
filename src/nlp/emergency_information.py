@@ -13,9 +13,20 @@ logger = get_logger("nlp.emergency_information")
 # ── Keyword Patterns ─────────────────────────────────────────
 
 _RESCUE_KEYWORDS = [
-    r'\brescue\b', r'\bhelp\b', r'\bassistance\b', r'\baid\b', r'\bsave\b',
-    r'\bstranded\b', r'\btrapped\b', r'\bsend help\b', r'\bSOS\b',
-    r'\bemergency\b', r'\bneed help\b',
+    r'\brescue\b', r'\bsend help\b', r'\bneed help\b', r'\bplease help\b',
+    r'\bassistance needed\b', r'\bcall for help\b', r'\bsave (?:us|them|people|lives)\b',
+    r'\bstranded\b', r'\btrapped\b', r'\bSOS\b',
+    r'\blife[- ]threatening emergency\b', r'\bemergency rescue\b',
+]
+
+_DIMINUTIVE_SCALE_KEYWORDS = [
+    r'\bsmall\b', r'\btiny\b', r'\blittle\b', r'\bminor\b',
+    r'\bmatch\s*stick\b', r'\bmatchstick\b', r'\bcandle\b',
+    r'\bpond\b', r'\bpuddle\b', r'\bpool\b', r'\bgarden\b',
+    r'\bcontained\b', r'\bbonfire\b', r'\bcampfire\b', r'\bstove\b',
+    r'\blighter\b', r'\blocalized\b', r'\bharmless\b', r'\btest\b',
+    r'\bswimming pool\b', r'\bcup of water\b', r'\bglass of water\b',
+    r'\bno (?:danger|damage|threat|harm)\b',
 ]
 
 _MEDICAL_KEYWORDS = [
@@ -146,6 +157,8 @@ def extract_emergency_info(text: str) -> Dict[str, Any]:
         "transport_disruption": {
             "present": False, "evidence_phrases": [], "provenance": "not_found"
         },
+        "is_diminutive_or_micro": False,
+        "diminutive_phrases": [],
         "reported_affected_count": None,  # Exact phrase from text, not invented
         "urgency_score": 0,               # Simple count of urgent indicators
         "all_evidence_phrases": [],
@@ -172,6 +185,12 @@ def extract_emergency_info(text: str) -> Dict[str, Any]:
     road_m     = _fill("road_blocked",        _ROAD_BLOCKED_KEYWORDS)
     evac_m     = _fill("evacuation_mentioned",_EVACUATION_KEYWORDS)
     transport_m= _fill("transport_disruption",_TRANSPORT_DISRUPTION_KEYWORDS)
+
+    # Check for micro-scale / diminutive phrases
+    diminutive_m = _check_keywords(text, _DIMINUTIVE_SCALE_KEYWORDS)
+    if diminutive_m:
+        result["is_diminutive_or_micro"] = True
+        result["diminutive_phrases"]     = diminutive_m
 
     # Affected count — report exactly what text says
     result["reported_affected_count"] = _extract_affected_count(text)

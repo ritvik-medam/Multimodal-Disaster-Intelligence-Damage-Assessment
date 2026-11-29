@@ -158,8 +158,13 @@ def calculate_severity(
     # ── Factor 8: Disaster Category Confirmation ──────────────
     vis_cat = ve.get("disaster_category", {}).get("value")
     txt_cat = te.get("disaster_category", {}).get("value")
-    if vis_cat and txt_cat and vis_cat == txt_cat:
-        points = cfg.SEVERITY_WEIGHTS["disaster_confirmed_both"]
+    
+    # Do not treat "not_disaster" as a disaster confirmation
+    if vis_cat and txt_cat and vis_cat == txt_cat and vis_cat not in ("not_disaster", "none", None):
+        # Category agreement only awards meaningful points if there is actual physical/human impact
+        urgent_factors = ["rescue_request", "trapped_people", "casualties_reported", "injuries_reported"]
+        has_impact = any(te.get(f, {}).get("present", False) for f in urgent_factors) or dmg.get("value") in ("major_damage", "destroyed")
+        points = cfg.SEVERITY_WEIGHTS["disaster_confirmed_both"] if has_impact else 5
         score += points
         factors.append({
             "factor": f"Disaster type '{vis_cat}' confirmed by both modalities",
@@ -167,10 +172,10 @@ def calculate_severity(
             "source": "both_modalities",
             "provenance": "supported_by_both_modalities",
         })
-    elif vis_cat or txt_cat:
-        points = cfg.SEVERITY_WEIGHTS["disaster_confirmed_one"]
+    elif (vis_cat or txt_cat) and (vis_cat != "not_disaster" and txt_cat != "not_disaster"):
+        points = 4
         score += points
-        confirmed_by = "visual" if vis_cat else "text"
+        confirmed_by = "visual" if (vis_cat and vis_cat != "not_disaster") else "text"
         factors.append({
             "factor": f"Disaster type indicated by {confirmed_by} only",
             "points": points,
@@ -178,18 +183,25 @@ def calculate_severity(
             "provenance": "partially_supported",
         })
 
-    # ── Factor 9: Evidence Completeness ──────────────────────
-    completeness = 0
-    if has_vis:  completeness += 5
-    if has_text: completeness += 5
-    if completeness > 0:
-        score += completeness
+    # ── Factor 9: Physical Scale & Micro-Incident Guard ───────
+    scale_type = ve.get("scale_type") or "normal_scale"
+    is_micro_vis = ve.get("is_micro_incident", False) or scale_type in ("contained_flame", "calm_water_body", "micro_incident")
+    is_micro_txt = te.get("is_diminutive_or_micro", False)
+    is_micro = is_micro_vis or is_micro_txt
+
+    if is_micro:
+        scale_deduction = 45
+        score = max(0, score - scale_deduction)
         factors.append({
-            "factor": "Evidence completeness bonus",
-            "points": completeness,
-            "source": "system",
-            "provenance": "computed",
+            "factor": f"Physical scale analysis: Localized/contained event ({scale_type.replace('_', ' ')}) - Demoted to Low Priority",
+            "points": -scale_deduction,
+            "source": "scene_scale",
+            "provenance": "visually_and_contextually_verified",
         })
+        result["uncertainty_notes"].append(
+            f"Physical scene scale analysis determined this is a localized micro-event ({scale_type}). "
+            "Severity is capped to P4 Low."
+        )
 
     # ── Penalties ─────────────────────────────────────────────
     penalties = []
@@ -201,6 +213,12 @@ def calculate_severity(
             "Consistency analysis found potential inconsistencies. "
             "Score should be treated with extra caution."
         )
+
+    # If visual evidence proves a micro event but text claims a major disaster,
+    # apply a scale contradiction mitigation penalty
+    if is_micro_vis and (txt_cat in ("wildfire", "flood", "cyclone_storm", "earthquake") or te.get("rescue_request", {}).get("present")):
+        penalties.append("Visual evidence indicates micro/contained scale; high-severity text claims uncorroborated.")
+        score = min(score, 15)
 
     # ── Missing Evidence ──────────────────────────────────────
     missing = fusion_result.get("missing_information", [])
@@ -223,7 +241,11 @@ def calculate_severity(
 
     # ── Priority Assignment ───────────────────────────────────
     thresholds = cfg.PRIORITY_THRESHOLDS
-    if score >= thresholds["P1_CRITICAL"]:
+    if is_micro and not (has_urgent and not is_micro_vis):
+        # Strict hard-cap for verified micro/contained incidents
+        score = min(score, 18)
+        priority = P4_LOW
+    elif score >= thresholds["P1_CRITICAL"]:
         priority = P1_CRITICAL
     elif score >= thresholds["P2_HIGH"]:
         priority = P2_HIGH

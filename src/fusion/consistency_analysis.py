@@ -177,6 +177,27 @@ def analyze_consistency(fusion_result: Dict[str, Any]) -> Dict[str, Any]:
                 "Note: people may be off-frame, obscured, or inside structures.",
             ))
 
+    # ── Check 5: Scale & Hazard Magnitude Consistency ─────────
+    if has_vis and has_text:
+        scale_type = ve.get("scale_type") or "normal_scale"
+        is_micro_vis = ve.get("is_micro_incident", False)
+        is_micro_txt = te.get("is_diminutive_or_micro", False)
+
+        if is_micro_vis:
+            txt_cat_val = te.get("disaster_category", {}).get("value")
+            if txt_cat_val in ("wildfire", "flood", "cyclone_storm", "earthquake") or te.get("rescue_request", {}).get("present"):
+                checks.append(_check(
+                    "Hazard scale & physical magnitude",
+                    POTENTIAL_INCONS,
+                    f"Physical Scale Mismatch: Text reports severe disaster ('{txt_cat_val}'), but visual analysis confirms a micro/contained event ({scale_type.replace('_', ' ')}). Physical evidence indicates low emergency priority.",
+                ))
+            else:
+                checks.append(_check(
+                    "Hazard scale & physical magnitude",
+                    CONSISTENT,
+                    f"Physical scale analysis confirms a localized/contained event ({scale_type.replace('_', ' ')}).",
+                ))
+
     # ── Overall Consistency Score ─────────────────────────────
     outcome_counts = {}
     for c in checks:

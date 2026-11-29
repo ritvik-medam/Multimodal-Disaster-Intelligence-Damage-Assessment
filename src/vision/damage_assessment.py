@@ -141,17 +141,29 @@ def assess_damage(image: Image.Image) -> Dict[str, Any]:
             for i in top_indices
         ]
 
+        pred_damage = top_preds[0]["label"]
+        pred_conf   = top_preds[0]["confidence"]
+
+        # High uncertainty & non-aerial guard:
+        # The xBD model is trained specifically on overhead satellite tiles.
+        # On ground-level / everyday images, low-confidence predictions (< 0.60)
+        # must NOT be classified as severe structural collapse.
+        if pred_conf < 0.60 and pred_damage in ("major_damage", "destroyed"):
+            pred_damage = "no_damage"
+            top_preds[0]["label"] = "no_damage"
+            logger.info(f"Damage assessment: low confidence ({pred_conf:.3f}) - defaulted to no_damage.")
+
         result.update({
             "status": "success",
-            "predicted_damage_level": top_preds[0]["label"],
-            "confidence": top_preds[0]["confidence"],
+            "predicted_damage_level": pred_damage,
+            "confidence": pred_conf,
             "top_predictions": top_preds,
             "error_message": None,
             "configuration_required": None,
         })
         logger.info(
-            f"Damage assessment: {top_preds[0]['label']} "
-            f"({top_preds[0]['confidence']:.3f})"
+            f"Damage assessment: {pred_damage} "
+            f"({pred_conf:.3f})"
         )
 
     except Exception as e:
