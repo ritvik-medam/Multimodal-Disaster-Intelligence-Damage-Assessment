@@ -1,7 +1,8 @@
 """
 Scene Scale & Visual Hazard Magnitude Analysis Module
 Evaluates whether a visual hazard (fire, water, debris) is a genuine large-scale
-disaster or a micro/contained event (e.g., matchstick, candle flame, garden pond, puddle).
+disaster or a micro/contained event (e.g., matchstick, candle flame, garden pond, puddle),
+and quantifies visual hazard intensity (moderate vs. severe active fire / structural disruption).
 """
 import cv2
 import numpy as np
@@ -18,7 +19,7 @@ INDOOR_DOMESTIC_CLASSES = {
     "tv", "laptop", "mouse", "remote", "keyboard", "cell phone",
     "microwave", "oven", "toaster", "sink", "refrigerator", "book",
     "clock", "vase", "scissors", "teddy bear", "hair drier", "toothbrush",
-    "dining table", "desk"
+    "desk",
 }
 
 
@@ -27,22 +28,31 @@ def analyze_scene_scale(
     detected_objects: Optional[List[Dict[str, Any]]] = None,
 ) -> Dict[str, Any]:
     """
-    Analyzes physical scale, surface context, and flame/water area.
-    
+    Analyzes physical scale, surface context, flame/water spread, and structural complexity.
+
     Returns:
         Dict containing:
-        - scale_type: "normal_scale", "contained_flame", "calm_water_body", "micro_incident"
+        - scale_type: "normal_scale", "contained_flame", "calm_water_body",
+                      "micro_incident", "active_fire_hazard", "major_fire_hazard"
+        - hazard_magnitude: "none", "micro", "moderate", "severe"
         - is_micro_incident: bool
         - flame_coverage_ratio: float
+        - fire_glow_ratio: float
+        - smoke_coverage_ratio: float
         - water_coverage_ratio: float
+        - structural_complexity: str ("low", "medium", "high")
         - has_indoor_context: bool
         - scale_notes: str
     """
     result = {
         "scale_type": "normal_scale",
+        "hazard_magnitude": "none",
         "is_micro_incident": False,
         "flame_coverage_ratio": 0.0,
+        "fire_glow_ratio": 0.0,
+        "smoke_coverage_ratio": 0.0,
         "water_coverage_ratio": 0.0,
+        "structural_complexity": "low",
         "has_indoor_context": False,
         "scale_notes": "",
     }
@@ -59,42 +69,54 @@ def analyze_scene_scale(
         has_indoor_context = len(indoor_items) > 0
         result["has_indoor_context"] = has_indoor_context
 
-        # Convert PIL image to OpenCV BGR array
+        # Convert PIL image to OpenCV BGR / HSV / Grayscale
         rgb_array = np.array(image.convert("RGB"))
         bgr_array = cv2.cvtColor(rgb_array, cv2.COLOR_RGB2BGR)
         hsv_array = cv2.cvtColor(bgr_array, cv2.COLOR_BGR2HSV)
+        gray = cv2.cvtColor(bgr_array, cv2.COLOR_BGR2GRAY)
         total_pixels = float(rgb_array.shape[0] * rgb_array.shape[1])
 
-        # ── 1. Fire / Flame Segmentation ─────────────────────────
-        # Flame in HSV: H in [5, 35], S in [100, 255], V in [160, 255]
-        lower_fire = np.array([5, 100, 160])
-        upper_fire = np.array([35, 255, 255])
-        fire_mask = cv2.inRange(hsv_array, lower_fire, upper_fire)
-        fire_pixel_count = np.count_nonzero(fire_mask)
-        flame_ratio = fire_pixel_count / total_pixels
+        # ── 1. Fire / Flame & Thermal Glow Segmentation ─────────
+        # Include full warm flame spectrum: H in [0, 35] or [168, 180]
+        fire_m1 = cv2.inRange(hsv_array, np.array([0, 100, 150]), np.array([35, 255, 255]))
+        fire_m2 = cv2.inRange(hsv_array, np.array([168, 100, 150]), np.array([180, 255, 255]))
+        fire_mask = cv2.bitwise_or(fire_m1, fire_m2)
+        flame_ratio = np.count_nonzero(fire_mask) / total_pixels
         result["flame_coverage_ratio"] = round(float(flame_ratio), 5)
 
+        # Broader thermal fire glow (intense orange/crimson smoke-lit flames)
+        glow_m1 = cv2.inRange(hsv_array, np.array([0, 80, 80]), np.array([30, 255, 255]))
+        glow_m2 = cv2.inRange(hsv_array, np.array([165, 80, 80]), np.array([180, 255, 255]))
+        glow_mask = cv2.bitwise_or(glow_m1, glow_m2)
+        glow_ratio = np.count_nonzero(glow_mask) / total_pixels
+        result["fire_glow_ratio"] = round(float(glow_ratio), 5)
+
         # ── 2. Smoke Detection ──────────────────────────────────
-        # Dense smoke covers large area with low saturation and mid-high value
-        lower_smoke = np.array([0, 0, 80])
-        upper_smoke = np.array([180, 45, 220])
-        smoke_mask = cv2.inRange(hsv_array, lower_smoke, upper_smoke)
+        # Low saturation, mid-to-dark gray smoke
+        smoke_mask = cv2.inRange(hsv_array, np.array([0, 0, 40]), np.array([180, 50, 210]))
         smoke_ratio = np.count_nonzero(smoke_mask) / total_pixels
+        result["smoke_coverage_ratio"] = round(float(smoke_ratio), 5)
 
         # ── 3. Water Segmentation & Texture Analysis ─────────────
-        # Water in HSV: H in [85, 135], S in [35, 255], V in [40, 255]
-        lower_water = np.array([85, 35, 40])
-        upper_water = np.array([135, 255, 255])
-        water_mask = cv2.inRange(hsv_array, lower_water, upper_water)
-        water_pixel_count = np.count_nonzero(water_mask)
-        water_ratio = water_pixel_count / total_pixels
+        water_mask = cv2.inRange(hsv_array, np.array([85, 35, 40]), np.array([135, 255, 255]))
+        water_ratio = np.count_nonzero(water_mask) / total_pixels
         result["water_coverage_ratio"] = round(float(water_ratio), 5)
 
-        # ── Evaluate Micro-Flame (Matchstick / Candle / Lighter) ──
-        if flame_ratio > 0.0005:  # At least some flame detected
-            # If flame occupies less than 6% of the frame and no vast smoke (>25%)
-            if flame_ratio < 0.06 and smoke_ratio < 0.25:
+        # ── 4. Structural Edge / Rubble Complexity ──────────────
+        edges = cv2.Canny(gray, 100, 200)
+        edge_density = np.count_nonzero(edges) / total_pixels
+        lap_var = float(np.var(cv2.Laplacian(gray, cv2.CV_64F)))
+        if edge_density >= 0.10 or lap_var >= 2000.0:
+            result["structural_complexity"] = "high"
+        elif edge_density >= 0.04 or lap_var >= 500.0:
+            result["structural_complexity"] = "medium"
+
+        # ── Evaluate Micro-Flame vs Large-Scale Fire ─────────────
+        if flame_ratio > 0.0003:
+            # Contained/micro flame: small flame footprint AND low ambient fire glow AND no dense smoke plume
+            if flame_ratio < 0.05 and glow_ratio < 0.10 and smoke_ratio < 0.22:
                 result["scale_type"] = "contained_flame"
+                result["hazard_magnitude"] = "micro"
                 result["is_micro_incident"] = True
                 context_str = f" Near indoor items: {', '.join(set(indoor_items))}." if indoor_items else ""
                 result["scale_notes"] = (
@@ -104,39 +126,74 @@ def analyze_scene_scale(
                 logger.info(f"SceneScale: Contained flame detected (flame_ratio={flame_ratio:.4f})")
                 return result
 
+            # Severe / Major active fire (e.g., building engulfed in flames or major wildfire)
+            if flame_ratio >= 0.12 or glow_ratio >= 0.20 or (flame_ratio >= 0.06 and smoke_ratio >= 0.15):
+                result["scale_type"] = "major_fire_hazard"
+                result["hazard_magnitude"] = "severe"
+                result["is_micro_incident"] = False
+                result["scale_notes"] = (
+                    f"Large-scale active fire detected (flame coverage: {flame_ratio*100:.1f}%, "
+                    f"thermal glow: {glow_ratio*100:.1f}%, smoke: {smoke_ratio*100:.1f}%). "
+                    "Indicates widespread structural/wildfire hazard."
+                )
+                logger.info(f"SceneScale: Major fire hazard (flame={flame_ratio:.4f}, glow={glow_ratio:.4f})")
+                return result
+
+            # Moderate active fire
+            if flame_ratio >= 0.05 or glow_ratio >= 0.10 or smoke_ratio >= 0.22:
+                result["scale_type"] = "active_fire_hazard"
+                result["hazard_magnitude"] = "moderate"
+                result["is_micro_incident"] = False
+                result["scale_notes"] = (
+                    f"Active fire spread detected (flame coverage: {flame_ratio*100:.1f}%, "
+                    f"thermal glow: {glow_ratio*100:.1f}%)."
+                )
+                logger.info(f"SceneScale: Active fire hazard (flame={flame_ratio:.4f})")
+                return result
+
         # ── Evaluate Calm Water / Pond / Puddle ──────────────────
-        # A pond or puddle is a localized water body occupying a moderate fraction
-        # of the image (< 50%) surrounded by ground, grass, or pavement.
+        # Localized water body (< 50% coverage) with calm surface & no submerged vehicles
         if 0.01 < water_ratio < 0.50:
-            gray = cv2.cvtColor(bgr_array, cv2.COLOR_BGR2GRAY)
             water_pixels = gray[water_mask > 0]
             if len(water_pixels) > 100:
                 laplacian = cv2.Laplacian(gray, cv2.CV_64F)
                 water_laplacian = np.abs(laplacian[water_mask > 0])
                 mean_roughness = float(np.mean(water_laplacian))
-                
-                # A calm pond/puddle/pool has low roughness (< 28) and no submerged vehicles/boats
-                has_vehicles = any(o in ["boat", "car", "truck", "bus"] for o in [d.get("label") for d in (detected_objects or [])])
+
+                has_vehicles = any(
+                    d.get("label") in ["boat", "car", "truck", "bus"]
+                    for d in (detected_objects or [])
+                )
                 if mean_roughness < 28.0 and not has_vehicles:
                     result["scale_type"] = "calm_water_body"
+                    result["hazard_magnitude"] = "micro"
                     result["is_micro_incident"] = True
                     result["scale_notes"] = (
                         f"Calm, localized water surface detected (roughness: {mean_roughness:.1f}, coverage: {water_ratio*100:.1f}%). "
                         "No submerged infrastructure, vehicles, or turbulent flood currents detected. "
                         "Represents a pond, puddle, pool, or localized water feature."
                     )
-                    logger.info(f"SceneScale: Calm water body detected (coverage={water_ratio*100:.1f}%, roughness={mean_roughness:.2f})")
+                    logger.info(
+                        f"SceneScale: Calm water body detected (coverage={water_ratio*100:.1f}%, roughness={mean_roughness:.2f})"
+                    )
                     return result
 
-        # ── Indoor Domestic Context ──────────────────────────────
-        if has_indoor_context and flame_ratio < 0.15:
+        # ── Indoor Domestic Context Guard ────────────────────────
+        if has_indoor_context and flame_ratio < 0.12 and glow_ratio < 0.20:
             result["scale_type"] = "micro_incident"
+            result["hazard_magnitude"] = "micro"
             result["is_micro_incident"] = True
             result["scale_notes"] = (
                 f"Indoor domestic items detected ({', '.join(set(indoor_items))}). "
                 "Context represents a controlled indoor setting rather than an open disaster zone."
             )
             return result
+
+        # Non-micro widespread water or high structural disruption
+        if water_ratio >= 0.50:
+            result["hazard_magnitude"] = "severe"
+        elif result["structural_complexity"] == "high":
+            result["hazard_magnitude"] = "severe"
 
     except Exception as e:
         logger.warning(f"Scene scale analysis error: {e}")

@@ -165,6 +165,13 @@ def classify_disaster(
             elif scale_type == "micro_incident":
                 pred_label = "not_disaster"
                 top_preds[0]["label"] = "not_disaster (indoor/micro)"
+        elif scale_info.get("scale_type") in ("major_fire_hazard", "active_fire_hazard") and pred_label == "not_disaster":
+            pred_label = "wildfire"
+            flame_cov = scale_info.get("flame_coverage_ratio", 0.0)
+            pred_conf = max(pred_conf, 0.86 if flame_cov >= 0.15 else 0.78)
+            top_preds[0]["label"] = "wildfire"
+            top_preds[0]["confidence"] = pred_conf
+            logger.info("Scene scale analysis detected major/active fire hazard; reclassified not_disaster -> wildfire.")
 
         result.update({
             "status": "success",

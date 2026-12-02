@@ -74,11 +74,25 @@ def analyze_consistency(fusion_result: Dict[str, Any]) -> Dict[str, Any]:
     txt_cat_status = te.get("disaster_category", {}).get("status") if has_text else "no_text"
 
     if vis_cat and txt_cat:
+        txt_conf = te.get("disaster_category", {}).get("confidence")
+        low_conf_casualty_only = (
+            te.get("no_human_harm_reported")
+            and vis_cat != "not_disaster"
+            and not ve.get("is_micro_incident")
+            and (txt_cat == "not_disaster" or (txt_conf is not None and txt_conf < 0.42))
+        )
         if _soft_category_match(vis_cat, txt_cat):
             checks.append(_check(
                 "Disaster category",
                 CONSISTENT,
                 f"Visual ({vis_cat}) and textual ({txt_cat}) categories are consistent.",
+            ))
+        elif low_conf_casualty_only:
+            checks.append(_check(
+                "Disaster category",
+                INSUF_TEXT,
+                f"Text focuses on casualty status ('no human harm/casualties') rather than hazard description; "
+                f"visual evidence independently confirms '{vis_cat}'.",
             ))
         else:
             checks.append(_check(
@@ -216,7 +230,7 @@ def analyze_consistency(fusion_result: Dict[str, Any]) -> Dict[str, Any]:
         overall = CONSISTENT
         summary = "Available evidence from both modalities is consistent."
     elif outcome_counts.get(INSUF_VISUAL, 0) + outcome_counts.get(INSUF_TEXT, 0) >= len(checks):
-        overall = INSUF_VISUAL
+        overall = INSUF_TEXT if outcome_counts.get(INSUF_TEXT, 0) > outcome_counts.get(INSUF_VISUAL, 0) else INSUF_VISUAL
         summary = "Insufficient evidence from one or both modalities to determine consistency."
     else:
         overall = UNABLE_TO_DETERMINE

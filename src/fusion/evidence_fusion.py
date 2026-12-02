@@ -109,12 +109,14 @@ def fuse_evidence(
                 "provenance": UNKNOWN,
             }
 
-        # Scene scale & micro-incident context
+        # Scene scale & hazard magnitude context
         scale_info = cls.get("scene_scale", {}) or {}
-        ve["scale_type"]        = scale_info.get("scale_type", "normal_scale")
-        ve["is_micro_incident"] = scale_info.get("is_micro_incident", False)
-        ve["scale_notes"]       = scale_info.get("scale_notes", "")
-        ve["scene_scale"]       = scale_info
+        ve["scale_type"]            = scale_info.get("scale_type", "normal_scale")
+        ve["hazard_magnitude"]      = scale_info.get("hazard_magnitude", "none")
+        ve["structural_complexity"] = scale_info.get("structural_complexity", "low")
+        ve["is_micro_incident"]     = scale_info.get("is_micro_incident", False)
+        ve["scale_notes"]           = scale_info.get("scale_notes", "")
+        ve["scene_scale"]           = scale_info
 
         result["visual_evidence"] = ve
 
@@ -144,8 +146,10 @@ def fuse_evidence(
         te["flooding_reported"] = {"present": em.get("flooding_reported", {}).get("present", False), "provenance": TEXT_ONLY}
         te["road_blocked"]      = {"present": em.get("road_blocked", {}).get("present", False), "provenance": TEXT_ONLY}
         te["evacuation"]        = {"present": em.get("evacuation_mentioned", {}).get("present", False), "provenance": TEXT_ONLY}
-        te["is_diminutive_or_micro"] = em.get("is_diminutive_or_micro", False)
-        te["diminutive_phrases"]     = em.get("diminutive_phrases", [])
+        te["is_diminutive_or_micro"]  = em.get("is_diminutive_or_micro", False)
+        te["diminutive_phrases"]      = em.get("diminutive_phrases", [])
+        te["no_human_harm_reported"]  = em.get("no_human_harm_reported", False)
+        te["no_human_harm_phrases"]   = em.get("no_human_harm_phrases", [])
         te["reported_affected_count"] = em.get("reported_affected_count")
         te["urgency_score"]     = em.get("urgency_score", 0)
 

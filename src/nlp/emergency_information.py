@@ -26,8 +26,23 @@ _DIMINUTIVE_SCALE_KEYWORDS = [
     r'\bcontained\b', r'\bbonfire\b', r'\bcampfire\b', r'\bstove\b',
     r'\blighter\b', r'\blocalized\b', r'\bharmless\b', r'\btest\b',
     r'\bswimming pool\b', r'\bcup of water\b', r'\bglass of water\b',
-    r'\bno (?:danger|damage|threat|harm)\b',
+    r'\bno (?:danger|threat|property damage|fire damage)\b',
 ]
+
+_NO_HUMAN_HARM_KEYWORDS = [
+    r'\bno human (?:damage|harm|loss|casualt(?:y|ies)|injur(?:y|ies))\b',
+    r'\bno (?:casualt(?:y|ies)|injur(?:y|ies)|deaths?|fatalit(?:y|ies)|victims?)\b',
+    r'\b(?:nobody|no one|none|zero people|0 people) (?:hurt|injured|killed|dead|trapped|harmed|affected)\b',
+    r'\bno (?:people|persons|civilians|humans?|residents?) (?:hurt|injured|killed|trapped|harmed)\b',
+    r'\bwithout (?:casualt(?:y|ies)|injur(?:y|ies)|loss of life|human harm)\b',
+    r'\beveryone (?:is )?(?:safe|evacuated safely)\b',
+    r'\ball (?:residents?|people|occupants?) (?:are )?safe\b',
+]
+
+_NEGATION_PREFIX_RE = re.compile(
+    r'(?:\bno\b|\bnot\b|\bnone\b|\bnever\b|\bwithout\b|\bzero\b|\bnobody\b|\bno one\b|\bneither\b|\bfree of\b)\s+(?:\w+\s+){0,2}$',
+    re.IGNORECASE,
+)
 
 _MEDICAL_KEYWORDS = [
     r'\binjured\b', r'\binjuries\b', r'\bwounded\b', r'\bmedical\b',
@@ -93,11 +108,25 @@ _AFFECTED_COUNT_PATTERN = re.compile(
 )
 
 
-def _check_keywords(text: str, patterns: List[str]) -> List[str]:
+def _is_negated(text: str, start_idx: int) -> bool:
+    """Return True if a keyword match is directly negated in the preceding clause window."""
+    clause_start = max(0, start_idx - 35)
+    prefix = text[clause_start:start_idx]
+    # Stop at punctuation boundaries so previous clauses do not leak negation
+    for sep in (".", ";", ",", "!", "?", " but ", " however "):
+        idx = prefix.lower().rfind(sep)
+        if idx != -1:
+            prefix = prefix[idx + len(sep):]
+    return bool(_NEGATION_PREFIX_RE.search(prefix))
+
+
+def _check_keywords(text: str, patterns: List[str], respect_negation: bool = False) -> List[str]:
     """Return matched phrases for a list of regex patterns."""
     matches = []
     for p in patterns:
         for m in re.finditer(p, text, re.IGNORECASE):
+            if respect_negation and _is_negated(text, m.start()):
+                continue
             matches.append(m.group(0).strip())
     return list(dict.fromkeys(matches))  # deduplicate, preserve order
 
@@ -159,6 +188,8 @@ def extract_emergency_info(text: str) -> Dict[str, Any]:
         },
         "is_diminutive_or_micro": False,
         "diminutive_phrases": [],
+        "no_human_harm_reported": False,
+        "no_human_harm_phrases": [],
         "reported_affected_count": None,  # Exact phrase from text, not invented
         "urgency_score": 0,               # Simple count of urgent indicators
         "all_evidence_phrases": [],
@@ -167,8 +198,8 @@ def extract_emergency_info(text: str) -> Dict[str, Any]:
     if not text or not text.strip():
         return result
 
-    def _fill(key, patterns):
-        matches = _check_keywords(text, patterns)
+    def _fill(key, patterns, respect_negation: bool = True):
+        matches = _check_keywords(text, patterns, respect_negation=respect_negation)
         if matches:
             result[key]["present"]          = True
             result[key]["evidence_phrases"] = matches
@@ -184,7 +215,13 @@ def extract_emergency_info(text: str) -> Dict[str, Any]:
     flood_m    = _fill("flooding_reported",   _FLOOD_KEYWORDS)
     road_m     = _fill("road_blocked",        _ROAD_BLOCKED_KEYWORDS)
     evac_m     = _fill("evacuation_mentioned",_EVACUATION_KEYWORDS)
-    transport_m= _fill("transport_disruption",_TRANSPORT_DISRUPTION_KEYWORDS)
+    transport_m= _fill("transport_disruption",_TRANSPORT_DISRUPTION_KEYWORDS, respect_negation=False)
+
+    # Check for explicit statements of no human harm / no casualties
+    no_harm_m = _check_keywords(text, _NO_HUMAN_HARM_KEYWORDS)
+    if no_harm_m:
+        result["no_human_harm_reported"] = True
+        result["no_human_harm_phrases"]  = no_harm_m
 
     # Check for micro-scale / diminutive phrases
     diminutive_m = _check_keywords(text, _DIMINUTIVE_SCALE_KEYWORDS)

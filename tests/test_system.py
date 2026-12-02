@@ -452,3 +452,44 @@ class TestScaleAndMagnitudeAwareness:
         res = calculate_severity(fusion, cons)
         assert res["priority"] == P4_LOW
         assert res["severity_score"] <= 18
+
+    def test_major_fire_with_no_human_damage_stays_high_priority(self):
+        from src.assessment.severity_estimation import calculate_severity, P2_HIGH
+        fusion = {
+            "has_visual_input": True,
+            "has_text_input": True,
+            "visual_evidence": {
+                "scale_type": "major_fire_hazard",
+                "hazard_magnitude": "severe",
+                "is_micro_incident": False,
+                "disaster_category": {"value": "wildfire", "confidence": 0.92},
+                "damage_level": {"value": "no_damage"},
+                "object_counts": {},
+            },
+            "textual_evidence": {
+                "disaster_category": {"value": "not_disaster", "confidence": 0.55},
+                "rescue_request": {"present": False},
+                "trapped_people": {"present": False},
+                "casualties_reported": {"present": False},
+                "injuries_reported": {"present": False},
+                "building_damage": {"present": False},
+                "flooding_reported": {"present": False},
+                "road_blocked": {"present": False},
+                "evacuation": {"present": False},
+                "is_diminutive_or_micro": False,
+                "no_human_harm_reported": True,
+            },
+            "missing_information": [],
+        }
+        cons = {"overall_consistency": "insufficient_textual_evidence"}
+        res = calculate_severity(fusion, cons)
+        assert res["priority"] == P2_HIGH
+        assert 60 <= res["severity_score"] <= 74
+
+    def test_negation_aware_emergency_extraction(self):
+        from src.nlp.emergency_information import extract_emergency_info
+        r = extract_emergency_info("Building is burning, there is no human damage, no casualties and no injuries.")
+        assert r["no_human_harm_reported"] is True
+        assert r["casualties_reported"]["present"] is False
+        assert r["injuries_reported"]["present"] is False
+        assert r["is_diminutive_or_micro"] is False
