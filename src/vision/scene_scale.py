@@ -84,12 +84,21 @@ def analyze_scene_scale(
         flame_ratio = np.count_nonzero(fire_mask) / total_pixels
         result["flame_coverage_ratio"] = round(float(flame_ratio), 5)
 
+        # High-luminance glowing core fire (distinguishes real flames from koi fish / mud / walls)
+        hot_m1 = cv2.inRange(hsv_array, np.array([0, 80, 205]), np.array([35, 255, 255]))
+        hot_m2 = cv2.inRange(hsv_array, np.array([168, 80, 205]), np.array([180, 255, 255]))
+        hot_flame_ratio = np.count_nonzero(cv2.bitwise_or(hot_m1, hot_m2)) / total_pixels
+
         # Broader thermal fire glow (intense orange/crimson smoke-lit flames)
         glow_m1 = cv2.inRange(hsv_array, np.array([0, 80, 80]), np.array([30, 255, 255]))
         glow_m2 = cv2.inRange(hsv_array, np.array([165, 80, 80]), np.array([180, 255, 255]))
         glow_mask = cv2.bitwise_or(glow_m1, glow_m2)
         glow_ratio = np.count_nonzero(glow_mask) / total_pixels
         result["fire_glow_ratio"] = round(float(glow_ratio), 5)
+
+        # Lush green vegetation (parks / garden ponds)
+        green_mask = cv2.inRange(hsv_array, np.array([35, 35, 35]), np.array([85, 255, 255]))
+        green_ratio = np.count_nonzero(green_mask) / total_pixels
 
         # ── 2. Smoke Detection ──────────────────────────────────
         # Low saturation, mid-to-dark gray smoke
@@ -102,6 +111,12 @@ def analyze_scene_scale(
         water_ratio = np.count_nonzero(water_mask) / total_pixels
         result["water_coverage_ratio"] = round(float(water_ratio), 5)
 
+        # Ground-plane water mask (ignores blue sky at top 35% of frame)
+        sky_cutoff = int(rgb_array.shape[0] * 0.35)
+        ground_water_mask = water_mask.copy()
+        ground_water_mask[:sky_cutoff, :] = 0
+        ground_water_ratio = np.count_nonzero(ground_water_mask) / total_pixels
+
         # ── 4. Structural Edge / Rubble Complexity ──────────────
         edges = cv2.Canny(gray, 100, 200)
         edge_density = np.count_nonzero(edges) / total_pixels
@@ -110,6 +125,23 @@ def analyze_scene_scale(
             result["structural_complexity"] = "high"
         elif edge_density >= 0.04 or lap_var >= 500.0:
             result["structural_complexity"] = "medium"
+
+        has_vehicles = any(
+            d.get("label") in ["boat", "car", "truck", "bus"]
+            for d in (detected_objects or [])
+        )
+
+        # ── Evaluate Lush Garden Pond / Park Water First ────────
+        if green_ratio >= 0.25 and hot_flame_ratio < 0.03 and not has_vehicles and ground_water_ratio > 0.01:
+            result["scale_type"] = "calm_water_body"
+            result["hazard_magnitude"] = "micro"
+            result["is_micro_incident"] = True
+            result["scale_notes"] = (
+                f"Lush garden/park water setting detected (vegetation: {green_ratio*100:.0f}%, "
+                f"ground water: {ground_water_ratio*100:.1f}%, no submerged vehicles). Represents a calm pond or garden feature."
+            )
+            logger.info(f"SceneScale: Garden/park calm water body detected (green={green_ratio:.2f})")
+            return result
 
         # ── Evaluate Micro-Flame vs Large-Scale Fire ─────────────
         if flame_ratio > 0.0003:
@@ -129,7 +161,7 @@ def analyze_scene_scale(
             )
 
             # Contained/micro flame: small flame footprint OR isolated close-up flame against uniform backdrop
-            if is_isolated_studio_flame or (flame_ratio < 0.05 and glow_ratio < 0.10 and smoke_ratio < 0.22):
+            if is_isolated_studio_flame or (hot_flame_ratio < 0.03 and flame_ratio < 0.05 and glow_ratio < 0.10 and smoke_ratio < 0.22):
                 result["scale_type"] = "contained_flame"
                 result["hazard_magnitude"] = "micro"
                 result["is_micro_incident"] = True
@@ -148,55 +180,51 @@ def analyze_scene_scale(
                 logger.info(f"SceneScale: Contained/isolated flame detected (flame_ratio={flame_ratio:.4f}, isolated={is_isolated_studio_flame})")
                 return result
 
-            # Severe / Major active fire (e.g., building engulfed in flames or major wildfire)
-            if flame_ratio >= 0.12 or glow_ratio >= 0.20 or (flame_ratio >= 0.06 and smoke_ratio >= 0.15):
+            # Severe / Major active fire (requires genuine bright luminous flames, not dark brown soil/orange koi)
+            if hot_flame_ratio >= 0.06 and (flame_ratio >= 0.12 or glow_ratio >= 0.20 or (flame_ratio >= 0.06 and smoke_ratio >= 0.15)):
                 result["scale_type"] = "major_fire_hazard"
                 result["hazard_magnitude"] = "severe"
                 result["is_micro_incident"] = False
                 result["scale_notes"] = (
                     f"Large-scale active fire detected (flame coverage: {flame_ratio*100:.1f}%, "
-                    f"thermal glow: {glow_ratio*100:.1f}%, smoke: {smoke_ratio*100:.1f}%). "
+                    f"luminous core: {hot_flame_ratio*100:.1f}%, thermal glow: {glow_ratio*100:.1f}%, smoke: {smoke_ratio*100:.1f}%). "
                     "Indicates widespread structural/wildfire hazard."
                 )
-                logger.info(f"SceneScale: Major fire hazard (flame={flame_ratio:.4f}, glow={glow_ratio:.4f})")
+                logger.info(f"SceneScale: Major fire hazard (flame={flame_ratio:.4f}, hot={hot_flame_ratio:.4f})")
                 return result
 
             # Moderate active fire
-            if flame_ratio >= 0.05 or glow_ratio >= 0.10 or smoke_ratio >= 0.22:
+            if hot_flame_ratio >= 0.03 and (flame_ratio >= 0.05 or glow_ratio >= 0.10):
                 result["scale_type"] = "active_fire_hazard"
                 result["hazard_magnitude"] = "moderate"
                 result["is_micro_incident"] = False
                 result["scale_notes"] = (
                     f"Active fire spread detected (flame coverage: {flame_ratio*100:.1f}%, "
-                    f"thermal glow: {glow_ratio*100:.1f}%)."
+                    f"luminous core: {hot_flame_ratio*100:.1f}%)."
                 )
-                logger.info(f"SceneScale: Active fire hazard (flame={flame_ratio:.4f})")
+                logger.info(f"SceneScale: Active fire hazard (flame={flame_ratio:.4f}, hot={hot_flame_ratio:.4f})")
                 return result
 
         # ── Evaluate Calm Water / Pond / Puddle ──────────────────
-        # Localized water body (< 50% coverage) with calm surface & no submerged vehicles
-        if 0.01 < water_ratio < 0.50:
-            water_pixels = gray[water_mask > 0]
+        # Localized water body on ground plane (< 50% coverage) with calm surface & no submerged vehicles
+        if 0.01 < ground_water_ratio < 0.50 and smoke_ratio < 0.25:
+            water_pixels = gray[ground_water_mask > 0]
             if len(water_pixels) > 100:
                 laplacian = cv2.Laplacian(gray, cv2.CV_64F)
-                water_laplacian = np.abs(laplacian[water_mask > 0])
+                water_laplacian = np.abs(laplacian[ground_water_mask > 0])
                 mean_roughness = float(np.mean(water_laplacian))
 
-                has_vehicles = any(
-                    d.get("label") in ["boat", "car", "truck", "bus"]
-                    for d in (detected_objects or [])
-                )
                 if mean_roughness < 28.0 and not has_vehicles:
                     result["scale_type"] = "calm_water_body"
                     result["hazard_magnitude"] = "micro"
                     result["is_micro_incident"] = True
                     result["scale_notes"] = (
-                        f"Calm, localized water surface detected (roughness: {mean_roughness:.1f}, coverage: {water_ratio*100:.1f}%). "
+                        f"Calm, localized water surface detected (roughness: {mean_roughness:.1f}, coverage: {ground_water_ratio*100:.1f}%). "
                         "No submerged infrastructure, vehicles, or turbulent flood currents detected. "
                         "Represents a pond, puddle, pool, or localized water feature."
                     )
                     logger.info(
-                        f"SceneScale: Calm water body detected (coverage={water_ratio*100:.1f}%, roughness={mean_roughness:.2f})"
+                        f"SceneScale: Calm water body detected (coverage={ground_water_ratio*100:.1f}%, roughness={mean_roughness:.2f})"
                     )
                     return result
 

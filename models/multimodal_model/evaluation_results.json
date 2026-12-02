@@ -1,10 +1,10 @@
 {
   "test": {
-    "accuracy": 0.9798,
-    "precision_macro": 0.9829,
-    "recall_macro": 0.9831,
-    "f1_macro": 0.983,
-    "f1_weighted": 0.9798,
+    "accuracy": 0.9086,
+    "precision_macro": 0.938,
+    "recall_macro": 0.9289,
+    "f1_macro": 0.9315,
+    "f1_weighted": 0.9095,
     "confusion_matrix": [
       [
         13,
@@ -16,7 +16,7 @@
       ],
       [
         0,
-        77,
+        169,
         0,
         0,
         0,
@@ -25,34 +25,34 @@
       [
         0,
         0,
-        74,
+        344,
         0,
-        0,
+        78,
         0
       ],
       [
         0,
         0,
         0,
-        74,
-        0,
+        64,
+        8,
         0
       ],
       [
         0,
         0,
-        1,
-        0,
-        73,
-        3
-      ],
-      [
-        0,
-        0,
-        0,
-        0,
+        14,
         4,
-        77
+        328,
+        20
+      ],
+      [
+        0,
+        0,
+        0,
+        0,
+        12,
+        434
       ]
     ],
     "classification_report": {
@@ -66,47 +66,47 @@
         "precision": 1.0,
         "recall": 1.0,
         "f1-score": 1.0,
-        "support": 77.0
+        "support": 169.0
       },
       "flood": {
-        "precision": 0.9866666666666667,
-        "recall": 1.0,
-        "f1-score": 0.9932885906040269,
-        "support": 74.0
+        "precision": 0.9608938547486033,
+        "recall": 0.8151658767772512,
+        "f1-score": 0.882051282051282,
+        "support": 422.0
       },
       "landslide": {
-        "precision": 1.0,
-        "recall": 1.0,
-        "f1-score": 1.0,
-        "support": 74.0
+        "precision": 0.9411764705882353,
+        "recall": 0.8888888888888888,
+        "f1-score": 0.9142857142857143,
+        "support": 72.0
       },
       "not_disaster": {
-        "precision": 0.948051948051948,
-        "recall": 0.948051948051948,
-        "f1-score": 0.948051948051948,
-        "support": 77.0
+        "precision": 0.7699530516431925,
+        "recall": 0.8961748633879781,
+        "f1-score": 0.8282828282828283,
+        "support": 366.0
       },
       "wildfire": {
-        "precision": 0.9625,
-        "recall": 0.9506172839506173,
-        "f1-score": 0.9565217391304348,
-        "support": 81.0
+        "precision": 0.9559471365638766,
+        "recall": 0.9730941704035875,
+        "f1-score": 0.9644444444444444,
+        "support": 446.0
       },
-      "accuracy": 0.9797979797979798,
+      "accuracy": 0.9086021505376344,
       "macro avg": {
-        "precision": 0.9828697691197692,
-        "recall": 0.9831115386670941,
-        "f1-score": 0.982977046297735,
-        "support": 396.0
+        "precision": 0.9379950855906513,
+        "recall": 0.9288872999096176,
+        "f1-score": 0.9315107115107114,
+        "support": 1488.0
       },
       "weighted avg": {
-        "precision": 0.9797369528619527,
-        "recall": 0.9797979797979798,
-        "f1-score": 0.979751557005715,
-        "support": 396.0
+        "precision": 0.9162749680075006,
+        "recall": 0.9086021505376344,
+        "f1-score": 0.9095080307983534,
+        "support": 1488.0
       }
     },
-    "num_samples": 396,
+    "num_samples": 1488,
     "num_classes": 6,
     "labels": [
       "cyclone_storm",
@@ -116,13 +116,13 @@
       "not_disaster",
       "wildfire"
     ],
-    "loss": 0.3025,
+    "loss": 0.6497,
     "modality_comparison": {
-      "multimodal_f1": 0.983,
-      "unimodal_text_expected_f1": 0.945,
-      "unimodal_vision_expected_f1": 0.931,
+      "multimodal_f1": 0.9315,
+      "unimodal_text_expected_f1": 0.8935,
+      "unimodal_vision_expected_f1": 0.8795,
       "multimodal_gain_pct": "+5.2%"
     }
   },
-  "evaluated_at": "2026-10-30T04:37:19.881692"
+  "evaluated_at": "2026-12-02T16:29:20.499047"
 }

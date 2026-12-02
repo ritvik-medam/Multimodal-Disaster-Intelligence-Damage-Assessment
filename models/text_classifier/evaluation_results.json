@@ -1,112 +1,112 @@
 {
   "test": {
-    "accuracy": 0.8891,
+    "accuracy": 0.9279,
     "precision_macro": 0.9298,
-    "recall_macro": 0.9257,
-    "f1_macro": 0.9266,
-    "f1_weighted": 0.8891,
+    "recall_macro": 0.9455,
+    "f1_macro": 0.9372,
+    "f1_weighted": 0.9278,
     "confusion_matrix": [
       [
-        47,
+        83,
+        1,
         0,
         0,
-        0,
-        3,
+        4,
         1
       ],
       [
         0,
-        35,
+        45,
         0,
         0,
         0,
         0
       ],
       [
-        0,
-        0,
-        43,
-        0,
-        0,
-        1
-      ],
-      [
-        0,
         1,
         0,
-        43,
+        56,
         0,
+        4,
         0
       ],
       [
-        3,
         0,
         0,
         0,
-        121,
-        11
+        52,
+        1,
+        0
       ],
       [
-        1,
+        4,
+        0,
+        5,
+        5,
+        201,
+        10
+      ],
+      [
         0,
         0,
         0,
-        28,
-        104
+        0,
+        5,
+        91
       ]
     ],
     "classification_report": {
       "cyclone_storm": {
-        "precision": 0.9215686274509803,
-        "recall": 0.9215686274509803,
-        "f1-score": 0.9215686274509803,
-        "support": 51.0
+        "precision": 0.9431818181818182,
+        "recall": 0.9325842696629213,
+        "f1-score": 0.9378531073446328,
+        "support": 89.0
       },
       "earthquake": {
-        "precision": 0.9722222222222222,
+        "precision": 0.9782608695652174,
         "recall": 1.0,
-        "f1-score": 0.9859154929577465,
-        "support": 35.0
+        "f1-score": 0.989010989010989,
+        "support": 45.0
       },
       "flood": {
-        "precision": 1.0,
-        "recall": 0.9772727272727273,
-        "f1-score": 0.9885057471264368,
-        "support": 44.0
+        "precision": 0.9180327868852459,
+        "recall": 0.9180327868852459,
+        "f1-score": 0.9180327868852459,
+        "support": 61.0
       },
       "landslide": {
-        "precision": 1.0,
-        "recall": 0.9772727272727273,
-        "f1-score": 0.9885057471264368,
-        "support": 44.0
+        "precision": 0.9122807017543859,
+        "recall": 0.9811320754716981,
+        "f1-score": 0.9454545454545454,
+        "support": 53.0
       },
       "not_disaster": {
-        "precision": 0.7960526315789473,
-        "recall": 0.8962962962962963,
-        "f1-score": 0.8432055749128919,
-        "support": 135.0
+        "precision": 0.9348837209302325,
+        "recall": 0.8933333333333333,
+        "f1-score": 0.9136363636363637,
+        "support": 225.0
       },
       "wildfire": {
-        "precision": 0.8888888888888888,
-        "recall": 0.7819548872180451,
-        "f1-score": 0.832,
-        "support": 133.0
+        "precision": 0.8921568627450981,
+        "recall": 0.9479166666666666,
+        "f1-score": 0.9191919191919192,
+        "support": 96.0
       },
-      "accuracy": 0.8891402714932126,
+      "accuracy": 0.9279437609841827,
       "macro avg": {
-        "precision": 0.9297887283568397,
-        "recall": 0.9257275442517962,
-        "f1-score": 0.9266168649290819,
-        "support": 442.0
+        "precision": 0.929799460010333,
+        "recall": 0.9454998553366444,
+        "f1-score": 0.9371966185872828,
+        "support": 569.0
       },
       "weighted avg": {
-        "precision": 0.8930251250297689,
-        "recall": 0.8891402714932126,
-        "f1-score": 0.8891047525201087,
-        "support": 442.0
+        "precision": 0.9284915539093688,
+        "recall": 0.9279437609841827,
+        "f1-score": 0.9277576766763864,
+        "support": 569.0
       }
     },
-    "num_samples": 442,
+    "num_samples": 569,
     "num_classes": 6,
     "labels": [
       "cyclone_storm",
@@ -116,7 +116,7 @@
       "not_disaster",
       "wildfire"
     ],
-    "loss": 0.4366
+    "loss": 0.2504
   },
-  "evaluated_at": "2026-10-30T04:33:32.583772"
+  "evaluated_at": "2026-12-02T16:13:11.990978"
 }

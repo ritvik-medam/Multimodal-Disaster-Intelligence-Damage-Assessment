@@ -180,10 +180,10 @@ def calculate_severity(
     txt_is_disaster = bool(txt_cat and txt_cat not in ("not_disaster", "none", "unknown"))
 
     if is_real_vis_disaster:
-        if vis_conf >= 0.85:
+        if vis_conf >= 0.80 or (vis_conf >= 0.72 and hazard_magnitude == "severe"):
             vis_pts = 25
             conf_label = f"High-confidence visual disaster detected ({vis_cat}, {vis_conf:.0%})"
-        elif vis_conf >= 0.65:
+        elif vis_conf >= 0.60:
             vis_pts = 18
             conf_label = f"Visual disaster detected ({vis_cat}, {vis_conf:.0%})"
         else:

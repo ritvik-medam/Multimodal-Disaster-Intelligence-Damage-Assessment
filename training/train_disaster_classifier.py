@@ -58,7 +58,7 @@ class DisasterImageDataset(Dataset):
 
 def get_transforms(image_size: int = 224):
     train_transform = T.Compose([
-        T.Resize((image_size, image_size)),
+        T.RandomResizedCrop(image_size, scale=(0.75, 1.0)),
         T.RandomHorizontalFlip(p=0.5),
         T.RandomRotation(degrees=15),
         T.ColorJitter(brightness=0.2, contrast=0.2, saturation=0.2),
@@ -86,6 +86,7 @@ def train_epoch(model, dataloader, criterion, optimizer, device):
         outputs = model(images)
         loss = criterion(outputs, targets)
         loss.backward()
+        torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=1.0)
         optimizer.step()
 
         total_loss += loss.item() * images.size(0)
@@ -166,23 +167,30 @@ def train_disaster_classifier(config_path: str, max_epochs_override: int = None)
     model = timm.create_model(arch, pretrained=True, num_classes=num_classes)
     model.to(device)
 
-    # Loss & Optimizer
+    # Balanced smoothed class weights + Loss & Optimizer + CosineAnnealingLR
+    counts = train_df["label_id"].value_counts().reindex(range(num_classes), fill_value=1).values.astype(float)
+    raw_weights = (len(train_df) / (num_classes * counts)) ** 0.5
+    raw_weights = raw_weights / raw_weights.mean()
+    weights_tensor = torch.tensor(raw_weights, dtype=torch.float32, device=device)
+
     label_smoothing = cfg_dict.get("label_smoothing", 0.05)
-    criterion = nn.CrossEntropyLoss(label_smoothing=label_smoothing)
-    lr = float(cfg_dict.get("learning_rate", 1e-4))
+    criterion = nn.CrossEntropyLoss(weight=weights_tensor, label_smoothing=label_smoothing)
+    lr = float(cfg_dict.get("learning_rate", 1.5e-4))
     weight_decay = float(cfg_dict.get("weight_decay", 1e-2))
     optimizer = torch.optim.AdamW(model.parameters(), lr=lr, weight_decay=weight_decay)
 
     epochs = max_epochs_override or cfg_dict.get("epochs", 15)
+    scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=epochs, eta_min=1e-6)
     patience = cfg_dict.get("patience", 5)
 
     best_f1 = 0.0
     patience_counter = 0
     history = []
 
-    print(f"[Training] Starting training for {epochs} epochs...")
+    print(f"[Training] Starting training for {epochs} epochs (class weights: {[round(w, 2) for w in raw_weights]})...")
     for epoch in range(1, epochs + 1):
         train_loss, train_targets, train_preds = train_epoch(model, train_loader, criterion, optimizer, device)
+        scheduler.step()
         train_metrics = compute_classification_metrics(train_targets, train_preds, unique_labels)
 
         val_metrics = evaluate(model, val_loader, criterion, device, unique_labels)

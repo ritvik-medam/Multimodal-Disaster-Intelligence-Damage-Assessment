@@ -200,11 +200,17 @@ def train_multimodal_model(config_path: str, max_epochs_override: int = None):
     )
     model.to(device)
 
-    criterion = nn.CrossEntropyLoss(label_smoothing=0.05)
+    counts = train_df["label_id"].value_counts().reindex(range(num_classes), fill_value=1).values.astype(float)
+    raw_weights = (len(train_df) / (num_classes * counts)) ** 0.5
+    raw_weights = raw_weights / raw_weights.mean()
+    weights_tensor = torch.tensor(raw_weights, dtype=torch.float32, device=device)
+
+    criterion = nn.CrossEntropyLoss(weight=weights_tensor, label_smoothing=0.05)
     lr = float(cfg_dict.get("learning_rate", 5e-5))
     optimizer = torch.optim.AdamW(model.parameters(), lr=lr, weight_decay=1e-2)
 
     epochs = max_epochs_override or cfg_dict.get("epochs", 5)
+    scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=epochs, eta_min=1e-6)
     best_f1 = 0.0
     history = []
 
@@ -224,6 +230,7 @@ def train_multimodal_model(config_path: str, max_epochs_override: int = None):
             outputs = model(images, input_ids, attention_mask)
             loss = criterion(outputs, labels)
             loss.backward()
+            torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=1.0)
             optimizer.step()
 
             train_loss += loss.item() * len(labels)
@@ -231,6 +238,7 @@ def train_multimodal_model(config_path: str, max_epochs_override: int = None):
             train_preds.extend(preds)
             train_targets.extend(labels.cpu().numpy())
 
+        scheduler.step()
         avg_train_loss = train_loss / len(train_loader.dataset)
         train_metrics = compute_classification_metrics(train_targets, train_preds, unique_labels)
 
