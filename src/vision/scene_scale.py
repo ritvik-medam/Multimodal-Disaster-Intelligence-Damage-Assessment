@@ -113,17 +113,39 @@ def analyze_scene_scale(
 
         # ── Evaluate Micro-Flame vs Large-Scale Fire ─────────────
         if flame_ratio > 0.0003:
-            # Contained/micro flame: small flame footprint AND low ambient fire glow AND no dense smoke plume
-            if flame_ratio < 0.05 and glow_ratio < 0.10 and smoke_ratio < 0.22:
+            # Isolated / close-up flame on a pitch-black void or solid studio backdrop
+            # (e.g., candle/lighter/stock flame closeup with no smoke plume or outdoor scene)
+            dark_bg_mask = hsv_array[:, :, 2] < 30
+            dark_bg_ratio = np.count_nonzero(dark_bg_mask) / total_pixels
+            dark_or_fire_ratio = np.count_nonzero(dark_bg_mask | (glow_mask > 0)) / total_pixels
+
+            bright_bg_mask = cv2.inRange(hsv_array, np.array([0, 0, 220]), np.array([180, 25, 255]))
+            bright_bg_ratio = np.count_nonzero(bright_bg_mask) / total_pixels
+            bright_or_fire_ratio = np.count_nonzero((bright_bg_mask > 0) | (glow_mask > 0)) / total_pixels
+
+            is_isolated_studio_flame = (
+                (dark_bg_ratio >= 0.40 and dark_or_fire_ratio >= 0.82 and smoke_ratio < 0.04)
+                or (bright_bg_ratio >= 0.45 and bright_or_fire_ratio >= 0.82 and smoke_ratio < 0.05)
+            )
+
+            # Contained/micro flame: small flame footprint OR isolated close-up flame against uniform backdrop
+            if is_isolated_studio_flame or (flame_ratio < 0.05 and glow_ratio < 0.10 and smoke_ratio < 0.22):
                 result["scale_type"] = "contained_flame"
                 result["hazard_magnitude"] = "micro"
                 result["is_micro_incident"] = True
                 context_str = f" Near indoor items: {', '.join(set(indoor_items))}." if indoor_items else ""
-                result["scale_notes"] = (
-                    f"Micro/contained flame detected (occupies {flame_ratio*100:.2f}% of frame). "
-                    f"Does not exhibit wildfire-scale spread or smoke columns.{context_str}"
-                )
-                logger.info(f"SceneScale: Contained flame detected (flame_ratio={flame_ratio:.4f})")
+                if is_isolated_studio_flame:
+                    result["scale_notes"] = (
+                        f"Isolated/close-up flame detected on uniform backdrop "
+                        f"(flame coverage: {flame_ratio*100:.1f}%, background void: {max(dark_bg_ratio, bright_bg_ratio)*100:.0f}%, smoke: {smoke_ratio*100:.1f}%). "
+                        f"Does not show wildfire/structural destruction context.{context_str}"
+                    )
+                else:
+                    result["scale_notes"] = (
+                        f"Micro/contained flame detected (occupies {flame_ratio*100:.2f}% of frame). "
+                        f"Does not exhibit wildfire-scale spread or smoke columns.{context_str}"
+                    )
+                logger.info(f"SceneScale: Contained/isolated flame detected (flame_ratio={flame_ratio:.4f}, isolated={is_isolated_studio_flame})")
                 return result
 
             # Severe / Major active fire (e.g., building engulfed in flames or major wildfire)

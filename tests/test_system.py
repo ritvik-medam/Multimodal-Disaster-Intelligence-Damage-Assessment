@@ -493,3 +493,15 @@ class TestScaleAndMagnitudeAwareness:
         assert r["casualties_reported"]["present"] is False
         assert r["injuries_reported"]["present"] is False
         assert r["is_diminutive_or_micro"] is False
+
+    def test_isolated_studio_flame_detected_as_micro(self):
+        import numpy as np
+        from PIL import Image
+        from src.vision.scene_scale import analyze_scene_scale
+
+        # Isolated close-up flame on pitch-black background (~25% orange flame, ~75% black void)
+        arr = np.zeros((200, 200, 3), dtype=np.uint8)
+        arr[50:150, 75:125] = [255, 130, 10]
+        res = analyze_scene_scale(Image.fromarray(arr))
+        assert res["is_micro_incident"] is True
+        assert res["scale_type"] == "contained_flame"

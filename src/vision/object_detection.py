@@ -90,6 +90,7 @@ def run_object_detection(
     try:
         import cv2
         img_array = np.array(image.convert("RGB"))
+        img_hsv   = cv2.cvtColor(cv2.cvtColor(img_array, cv2.COLOR_RGB2BGR), cv2.COLOR_BGR2HSV)
 
         # Run inference
         predictions = model(
@@ -101,6 +102,7 @@ def run_object_detection(
 
         detections = []
         counts: Dict[str, int] = {}
+        filtered_any = False
 
         for pred in predictions:
             boxes = pred.boxes
@@ -111,6 +113,25 @@ def run_object_detection(
                 label  = names[cls_id]
                 conf   = float(box.conf[0])
                 xyxy   = box.xyxy[0].tolist()
+
+                # Filter out false 'person' detections hallucinated on isolated flame silhouettes
+                if label == "person" and conf < 0.72:
+                    x1, y1, x2, y2 = [max(0, int(v)) for v in xyxy]
+                    crop_hsv = img_hsv[y1:y2, x1:x2]
+                    if crop_hsv.size > 0:
+                        fire_m = cv2.bitwise_or(
+                            cv2.inRange(crop_hsv, np.array([0, 80, 120]), np.array([35, 255, 255])),
+                            cv2.inRange(crop_hsv, np.array([165, 80, 120]), np.array([180, 255, 255])),
+                        )
+                        fire_ratio = np.count_nonzero(fire_m) / float(crop_hsv.shape[0] * crop_hsv.shape[1])
+                        dark_ratio = np.count_nonzero(crop_hsv[:, :, 2] < 30) / float(crop_hsv.shape[0] * crop_hsv.shape[1])
+                        if fire_ratio >= 0.20 and (fire_ratio + dark_ratio) >= 0.75:
+                            filtered_any = True
+                            logger.info(
+                                f"Filtered false 'person' detection (conf={conf:.2f}) inside flame/black region "
+                                f"(fire={fire_ratio:.2f}, dark={dark_ratio:.2f})."
+                            )
+                            continue
 
                 detection = {
                     "label": label,
@@ -139,10 +160,21 @@ def run_object_detection(
             if label.lower() in DISASTER_RELEVANT_OBJECTS
         ]
 
-        # Generate annotated image
-        annotated_array = predictions[0].plot()  # Returns BGR numpy array
-        annotated_rgb   = cv2.cvtColor(annotated_array, cv2.COLOR_BGR2RGB)
-        result["annotated_image"] = Image.fromarray(annotated_rgb)
+        # Generate annotated image from kept detections only
+        if not filtered_any:
+            annotated_array = predictions[0].plot()  # Returns BGR numpy array
+            annotated_rgb   = cv2.cvtColor(annotated_array, cv2.COLOR_BGR2RGB)
+            result["annotated_image"] = Image.fromarray(annotated_rgb)
+        else:
+            drawn = img_array.copy()
+            for d in detections:
+                x1, y1, x2, y2 = [int(v) for v in d["bbox"]]
+                cv2.rectangle(drawn, (x1, y1), (x2, y2), (0, 200, 255), 2)
+                cv2.putText(
+                    drawn, f"{d['label']} {d['confidence']:.2f}",
+                    (x1, max(12, y1 - 4)), cv2.FONT_HERSHEY_SIMPLEX, 0.45, (0, 200, 255), 1,
+                )
+            result["annotated_image"] = Image.fromarray(drawn)
 
         logger.info(
             f"YOLO detection: {len(detections)} objects, "
