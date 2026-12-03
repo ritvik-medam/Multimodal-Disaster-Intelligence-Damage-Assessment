@@ -70,13 +70,18 @@ if not fusion:
                     "primary_category_provenance": "supported_by_both_modalities"
                 }
                 consistency = fr.get("consistency_findings") or {"overall_consistency": selected_inc.get("consistency_status") or "consistent_both_modalities", "checks": []}
+                raw_score = selected_inc.get("severity_score")
+                if raw_score is None:
+                    raw_score = fr.get("severity_score")
                 severity = {
-                    "priority": selected_inc.get("priority") or fr.get("priority") or "P2_HIGH",
-                    "severity_score": selected_inc.get("severity_score") or fr.get("severity_score") or 75,
-                    "contributing_factors": fr.get("scoring_explanation") or [{"factor": "Emergency need reported", "points": 25}],
+                    "priority": selected_inc.get("priority") or fr.get("priority") or "UNASSESSED",
+                    "severity_score": raw_score if raw_score is not None else 0,
+                    "contributing_factors": fr.get("scoring_explanation") or [],
                     "penalties": [],
                     "uncertainty_notes": [fr.get("uncertainty_notes")] if fr.get("uncertainty_notes") else []
                 }
+            else:
+                st.warning("This incident did not finish processing multimodal fusion. Select another incident or re-analyze it.")
     else:
         st.info("No multimodal assessments found in database. Submit an incident via **Analyze Incident**.")
         st.stop()

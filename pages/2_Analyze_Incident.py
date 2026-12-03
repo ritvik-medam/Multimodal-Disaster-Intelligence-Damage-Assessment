@@ -226,7 +226,9 @@ if submitted:
                     errors.append(f"Image validation: {err}")
                 else:
                     saved_path = save_upload(img_bytes, image_file.name, "images")
-                    pil_img    = Image.open(io.BytesIO(img_bytes))
+                    pil_img    = Image.open(io.BytesIO(img_bytes)).convert("RGB")
+                    if max(pil_img.size) > 1280:
+                        pil_img.thumbnail((1280, 1280))
 
                     det_res = object_detection.run_object_detection(pil_img)
                     cls_res = disaster_classification.classify_disaster(

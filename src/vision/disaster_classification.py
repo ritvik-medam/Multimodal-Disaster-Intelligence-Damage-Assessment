@@ -4,6 +4,7 @@ Loads a fine-tuned EfficientNet/ResNet model trained on MEDIC/CrisisMMD.
 If checkpoint is unavailable, reports NOT_CONFIGURED — never fakes predictions.
 """
 import json
+import threading
 from pathlib import Path
 from typing import Dict, Any, Optional, List, Tuple
 import numpy as np
@@ -14,84 +15,91 @@ from src.vision.scene_scale import analyze_scene_scale
 
 logger = get_logger("vision.disaster_classification")
 
-_classifier_model   = None
-_classifier_labels  = None
+_classifier_model     = None
+_classifier_labels    = None
 _classifier_transform = None
-_load_error         = None
+_load_error           = None
+_load_lock            = threading.Lock()
 
 
 def _load_classifier():
-    """Load the disaster image classifier from checkpoint."""
+    """Load the disaster image classifier from checkpoint in a thread-safe manner."""
     global _classifier_model, _classifier_labels, _classifier_transform, _load_error
 
-    if _classifier_model is not None:
+    if _classifier_model is not None and _classifier_transform is not None:
         return True, None
     if _load_error is not None:
         return False, _load_error
 
-    checkpoint_path = cfg.DISASTER_CLASSIFIER_PATH
-    label_path      = checkpoint_path.parent / "label_map.json"
-
-    if not checkpoint_path.exists():
-        _load_error = (
-            f"Checkpoint not found: {checkpoint_path}. "
-            "Run: python -m training.train_disaster_classifier --config configs/image_model.yaml"
-        )
-        logger.warning(_load_error)
-        return False, _load_error
-
-    try:
-        import torch
-        import torchvision.transforms as T
-
-        # Load label map
-        if label_path.exists():
-            with open(label_path) as f:
-                _classifier_labels = json.load(f)
-        else:
-            _load_error = f"Label map not found: {label_path}"
+    with _load_lock:
+        if _classifier_model is not None and _classifier_transform is not None:
+            return True, None
+        if _load_error is not None:
             return False, _load_error
 
-        # Load model config
-        config_path = checkpoint_path.parent / "config.json"
-        architecture = "efficientnet_b2"
-        num_classes  = len(_classifier_labels)
-        if config_path.exists():
-            with open(config_path) as f:
-                model_cfg = json.load(f)
-            architecture = model_cfg.get("architecture", architecture)
-            num_classes  = model_cfg.get("num_classes", num_classes)
+        checkpoint_path = cfg.DISASTER_CLASSIFIER_PATH
+        label_path      = checkpoint_path.parent / "label_map.json"
 
-        device = cfg.get_device()
+        if not checkpoint_path.exists():
+            _load_error = (
+                f"Checkpoint not found: {checkpoint_path}. "
+                "Run: python -m training.train_disaster_classifier --config configs/image_model.yaml"
+            )
+            logger.warning(_load_error)
+            return False, _load_error
 
-        # Build model architecture
-        import timm
-        _classifier_model = timm.create_model(
-            architecture, pretrained=False, num_classes=num_classes
-        )
-        state = torch.load(str(checkpoint_path), map_location=device)
-        if "model_state_dict" in state:
-            _classifier_model.load_state_dict(state["model_state_dict"])
-        else:
-            _classifier_model.load_state_dict(state)
-        _classifier_model.to(device)
-        _classifier_model.eval()
+        try:
+            import torch
+            import torchvision.transforms as T
 
-        # Preprocessing (must match training)
-        _classifier_transform = T.Compose([
-            T.Resize((224, 224)),
-            T.ToTensor(),
-            T.Normalize(mean=[0.485, 0.456, 0.406],
-                        std=[0.229, 0.224, 0.225]),
-        ])
+            if label_path.exists():
+                with open(label_path) as f:
+                    labels = json.load(f)
+            else:
+                _load_error = f"Label map not found: {label_path}"
+                return False, _load_error
 
-        logger.info(f"Disaster classifier loaded: {architecture}, {num_classes} classes")
-        return True, None
+            config_path = checkpoint_path.parent / "config.json"
+            architecture = "efficientnet_b2"
+            num_classes  = len(labels)
+            if config_path.exists():
+                with open(config_path) as f:
+                    model_cfg = json.load(f)
+                architecture = model_cfg.get("architecture", architecture)
+                num_classes  = model_cfg.get("num_classes", num_classes)
 
-    except Exception as e:
-        _load_error = str(e)
-        logger.error(f"Classifier load error: {e}", exc_info=True)
-        return False, _load_error
+            device = cfg.get_device()
+
+            import timm
+            model = timm.create_model(
+                architecture, pretrained=False, num_classes=num_classes
+            )
+            state = torch.load(str(checkpoint_path), map_location=device)
+            if "model_state_dict" in state:
+                model.load_state_dict(state["model_state_dict"])
+            else:
+                model.load_state_dict(state)
+            model.to(device)
+            model.eval()
+
+            transform = T.Compose([
+                T.Resize((224, 224)),
+                T.ToTensor(),
+                T.Normalize(mean=[0.485, 0.456, 0.406],
+                            std=[0.229, 0.224, 0.225]),
+            ])
+
+            _classifier_labels    = labels
+            _classifier_transform = transform
+            _classifier_model     = model
+
+            logger.info(f"Disaster classifier loaded: {architecture}, {num_classes} classes")
+            return True, None
+
+        except Exception as e:
+            _load_error = str(e)
+            logger.error(f"Classifier load error: {e}", exc_info=True)
+            return False, _load_error
 
 
 def classify_disaster(

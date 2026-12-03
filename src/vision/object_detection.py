@@ -7,6 +7,7 @@ NOTE: Standard YOLO does NOT classify disaster types or damage levels.
 """
 import io
 import uuid
+import threading
 from pathlib import Path
 from typing import Dict, List, Any, Optional, Tuple
 import numpy as np
@@ -24,32 +25,35 @@ DISASTER_RELEVANT_OBJECTS = {
 }
 
 _yolo_model = None
+_yolo_lock  = threading.Lock()
 
 
 def _load_yolo():
-    """Load YOLO model once and cache it."""
+    """Load YOLO model once and cache it in a thread-safe manner."""
     global _yolo_model
     if _yolo_model is not None:
         return _yolo_model, None
 
-    try:
-        from ultralytics import YOLO
-        model_path = cfg.YOLO_MODEL_PATH
-        if model_path.exists():
-            logger.info(f"Loading YOLO from {model_path}")
-            _yolo_model = YOLO(str(model_path))
-        else:
-            # Download YOLOv8n (smallest, ~6MB) automatically
-            logger.info("Downloading YOLOv8n (first run only)...")
-            _yolo_model = YOLO("yolov8n.pt")
-            # Save to models dir for next time
-            cfg.MODELS_DIR.mkdir(parents=True, exist_ok=True)
-        return _yolo_model, None
-    except ImportError:
-        return None, "Ultralytics YOLO is not installed. Run: pip install ultralytics"
-    except Exception as e:
-        logger.error(f"YOLO load error: {e}")
-        return None, str(e)
+    with _yolo_lock:
+        if _yolo_model is not None:
+            return _yolo_model, None
+        try:
+            from ultralytics import YOLO
+            model_path = cfg.YOLO_MODEL_PATH
+            if model_path.exists():
+                logger.info(f"Loading YOLO from {model_path}")
+                model = YOLO(str(model_path))
+            else:
+                logger.info("Downloading YOLOv8n (first run only)...")
+                model = YOLO("yolov8n.pt")
+                cfg.MODELS_DIR.mkdir(parents=True, exist_ok=True)
+            _yolo_model = model
+            return _yolo_model, None
+        except ImportError:
+            return None, "Ultralytics YOLO is not installed. Run: pip install ultralytics"
+        except Exception as e:
+            logger.error(f"YOLO load error: {e}")
+            return None, str(e)
 
 
 def run_object_detection(

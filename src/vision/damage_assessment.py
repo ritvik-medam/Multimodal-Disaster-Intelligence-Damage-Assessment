@@ -5,6 +5,7 @@ Supports: no_damage, minor_damage, major_damage, destroyed.
 IMPORTANT: Only valid for imagery type matching the training data (satellite/aerial).
 """
 import json
+import threading
 from pathlib import Path
 from typing import Dict, Any, Optional
 import numpy as np
@@ -14,80 +15,91 @@ from src.utils import configuration as cfg
 
 logger = get_logger("vision.damage_assessment")
 
-_damage_model    = None
-_damage_labels   = None
+_damage_model     = None
+_damage_labels    = None
 _damage_transform = None
-_load_error      = None
+_load_error       = None
+_load_lock        = threading.Lock()
 
 SUPPORTED_DAMAGE_LEVELS = ["no_damage", "minor_damage", "major_damage", "destroyed"]
 
 
 def _load_damage_model():
-    """Load damage assessment model from checkpoint."""
+    """Load damage assessment model from checkpoint in a thread-safe manner."""
     global _damage_model, _damage_labels, _damage_transform, _load_error
 
-    if _damage_model is not None:
+    if _damage_model is not None and _damage_transform is not None:
         return True, None
     if _load_error is not None:
         return False, _load_error
 
-    checkpoint_path = cfg.DAMAGE_ASSESSMENT_PATH
-    if not checkpoint_path.exists():
-        _load_error = (
-            f"Checkpoint not found: {checkpoint_path}. "
-            "Run: python -m training.train_damage_assessment --config configs/damage_model.yaml"
-        )
-        logger.warning(_load_error)
-        return False, _load_error
+    with _load_lock:
+        if _damage_model is not None and _damage_transform is not None:
+            return True, None
+        if _load_error is not None:
+            return False, _load_error
 
-    try:
-        import torch
-        import torchvision.transforms as T
+        checkpoint_path = cfg.DAMAGE_ASSESSMENT_PATH
+        if not checkpoint_path.exists():
+            _load_error = (
+                f"Checkpoint not found: {checkpoint_path}. "
+                "Run: python -m training.train_damage_assessment --config configs/damage_model.yaml"
+            )
+            logger.warning(_load_error)
+            return False, _load_error
 
-        label_path = checkpoint_path.parent / "label_map.json"
-        if label_path.exists():
-            with open(label_path) as f:
-                _damage_labels = json.load(f)
-        else:
-            _damage_labels = {k: i for i, k in enumerate(SUPPORTED_DAMAGE_LEVELS)}
+        try:
+            import torch
+            import torchvision.transforms as T
 
-        config_path = checkpoint_path.parent / "config.json"
-        architecture = "resnet50"
-        num_classes  = len(_damage_labels)
-        if config_path.exists():
-            with open(config_path) as f:
-                model_cfg = json.load(f)
-            architecture = model_cfg.get("architecture", architecture)
-            num_classes  = model_cfg.get("num_classes", num_classes)
+            label_path = checkpoint_path.parent / "label_map.json"
+            if label_path.exists():
+                with open(label_path) as f:
+                    labels = json.load(f)
+            else:
+                labels = {k: i for i, k in enumerate(SUPPORTED_DAMAGE_LEVELS)}
 
-        device = cfg.get_device()
+            config_path = checkpoint_path.parent / "config.json"
+            architecture = "resnet50"
+            num_classes  = len(labels)
+            if config_path.exists():
+                with open(config_path) as f:
+                    model_cfg = json.load(f)
+                architecture = model_cfg.get("architecture", architecture)
+                num_classes  = model_cfg.get("num_classes", num_classes)
 
-        import timm
-        _damage_model = timm.create_model(
-            architecture, pretrained=False, num_classes=num_classes
-        )
-        state = torch.load(str(checkpoint_path), map_location=device)
-        if "model_state_dict" in state:
-            _damage_model.load_state_dict(state["model_state_dict"])
-        else:
-            _damage_model.load_state_dict(state)
-        _damage_model.to(device)
-        _damage_model.eval()
+            device = cfg.get_device()
 
-        _damage_transform = T.Compose([
-            T.Resize((224, 224)),
-            T.ToTensor(),
-            T.Normalize(mean=[0.485, 0.456, 0.406],
-                        std=[0.229, 0.224, 0.225]),
-        ])
+            import timm
+            model = timm.create_model(
+                architecture, pretrained=False, num_classes=num_classes
+            )
+            state = torch.load(str(checkpoint_path), map_location=device)
+            if "model_state_dict" in state:
+                model.load_state_dict(state["model_state_dict"])
+            else:
+                model.load_state_dict(state)
+            model.to(device)
+            model.eval()
 
-        logger.info(f"Damage assessment model loaded: {architecture}")
-        return True, None
+            transform = T.Compose([
+                T.Resize((224, 224)),
+                T.ToTensor(),
+                T.Normalize(mean=[0.485, 0.456, 0.406],
+                            std=[0.229, 0.224, 0.225]),
+            ])
 
-    except Exception as e:
-        _load_error = str(e)
-        logger.error(f"Damage model load error: {e}", exc_info=True)
-        return False, _load_error
+            _damage_labels    = labels
+            _damage_transform = transform
+            _damage_model     = model
+
+            logger.info(f"Damage assessment model loaded: {architecture}")
+            return True, None
+
+        except Exception as e:
+            _load_error = str(e)
+            logger.error(f"Damage model load error: {e}", exc_info=True)
+            return False, _load_error
 
 
 def assess_damage(image: Image.Image) -> Dict[str, Any]:

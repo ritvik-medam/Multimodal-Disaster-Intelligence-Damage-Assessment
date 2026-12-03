@@ -69,8 +69,14 @@ def analyze_scene_scale(
         has_indoor_context = len(indoor_items) > 0
         result["has_indoor_context"] = has_indoor_context
 
+        # Downsample very large images for fast, consistent spatial ratio analysis
+        work_img = image.convert("RGB")
+        if max(work_img.size) > 512:
+            work_img = work_img.copy()
+            work_img.thumbnail((512, 512))
+
         # Convert PIL image to OpenCV BGR / HSV / Grayscale
-        rgb_array = np.array(image.convert("RGB"))
+        rgb_array = np.array(work_img)
         bgr_array = cv2.cvtColor(rgb_array, cv2.COLOR_RGB2BGR)
         hsv_array = cv2.cvtColor(bgr_array, cv2.COLOR_BGR2HSV)
         gray = cv2.cvtColor(bgr_array, cv2.COLOR_BGR2GRAY)

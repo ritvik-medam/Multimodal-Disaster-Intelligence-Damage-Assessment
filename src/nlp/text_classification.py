@@ -4,6 +4,7 @@ Fine-tuned DistilBERT/RoBERTa on CrisisMMD text annotations.
 Returns NOT_CONFIGURED when checkpoint missing — never fakes predictions.
 """
 import json
+import threading
 from pathlib import Path
 from typing import Dict, Any, List
 from src.utils.logging_config import get_logger
@@ -15,54 +16,65 @@ _text_model     = None
 _text_tokenizer = None
 _text_labels    = None
 _load_error     = None
+_load_lock      = threading.Lock()
 
 
 def _load_text_classifier():
-    """Load fine-tuned text classification model from checkpoint."""
+    """Load fine-tuned text classification model from checkpoint in a thread-safe manner."""
     global _text_model, _text_tokenizer, _text_labels, _load_error
 
-    if _text_model is not None:
+    if _text_model is not None and _text_tokenizer is not None and _text_labels is not None:
         return True, None
     if _load_error is not None:
         return False, _load_error
 
-    checkpoint_path = cfg.TEXT_CLASSIFIER_PATH
-    model_dir       = checkpoint_path.parent
-
-    if not model_dir.exists() or not (model_dir / "config.json").exists():
-        _load_error = (
-            f"Text classifier not found at {model_dir}. "
-            "Run: python -m training.train_text_classifier --config configs/text_model.yaml"
-        )
-        logger.warning(_load_error)
-        return False, _load_error
-
-    try:
-        from transformers import AutoTokenizer, AutoModelForSequenceClassification
-        import torch
-
-        device = cfg.get_device()
-
-        _text_tokenizer = AutoTokenizer.from_pretrained(str(model_dir))
-        _text_model     = AutoModelForSequenceClassification.from_pretrained(str(model_dir))
-        _text_model.to(device)
-        _text_model.eval()
-
-        label_path = model_dir / "label_map.json"
-        if label_path.exists():
-            with open(label_path) as f:
-                _text_labels = json.load(f)
-        else:
-            _load_error = f"label_map.json not found in {model_dir}"
+    with _load_lock:
+        if _text_model is not None and _text_tokenizer is not None and _text_labels is not None:
+            return True, None
+        if _load_error is not None:
             return False, _load_error
 
-        logger.info(f"Text classifier loaded from {model_dir}")
-        return True, None
+        checkpoint_path = cfg.TEXT_CLASSIFIER_PATH
+        model_dir       = checkpoint_path.parent
 
-    except Exception as e:
-        _load_error = str(e)
-        logger.error(f"Text classifier load error: {e}", exc_info=True)
-        return False, _load_error
+        if not model_dir.exists() or not (model_dir / "config.json").exists():
+            _load_error = (
+                f"Text classifier not found at {model_dir}. "
+                "Run: python -m training.train_text_classifier --config configs/text_model.yaml"
+            )
+            logger.warning(_load_error)
+            return False, _load_error
+
+        try:
+            from transformers import AutoTokenizer, AutoModelForSequenceClassification
+            import torch
+
+            device = cfg.get_device()
+
+            label_path = model_dir / "label_map.json"
+            if label_path.exists():
+                with open(label_path) as f:
+                    labels = json.load(f)
+            else:
+                _load_error = f"label_map.json not found in {model_dir}"
+                return False, _load_error
+
+            tokenizer = AutoTokenizer.from_pretrained(str(model_dir))
+            model     = AutoModelForSequenceClassification.from_pretrained(str(model_dir))
+            model.to(device)
+            model.eval()
+
+            _text_labels    = labels
+            _text_tokenizer = tokenizer
+            _text_model     = model
+
+            logger.info(f"Text classifier loaded from {model_dir}")
+            return True, None
+
+        except Exception as e:
+            _load_error = str(e)
+            logger.error(f"Text classifier load error: {e}", exc_info=True)
+            return False, _load_error
 
 
 def classify_text(report: str) -> Dict[str, Any]:
